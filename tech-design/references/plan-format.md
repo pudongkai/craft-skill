@@ -38,14 +38,14 @@ hook 只统计顶层列表项，缩进的子项（包括子项里的复选框）
 
 | 子项 | 必需 | 写法 |
 | --- | --- | --- |
-| 涉及模块 | 是 | 模块名或目录。并行开发时按它判断两个阶段会不会改到同一批文件，写具体些 |
+| 涉及模块 | 是 | 尽量写到文件这一级：`模块或目录（文件1、文件2）`，如 `client/daemon（heartbeat.rs、egress_check.rs）`，新建和要改的公共入口文件（`mod.rs`、`lib.rs` 等）也列上。并行开发时按列出的文件判断两个阶段会不会改到同一批文件；只写模块名的按模块比较 |
 | 内容 | 是 | 这一阶段交付什么 |
 | 完成标准 | 是 | 能用命令或检查项判断的条件 |
 | 依赖 | 否 | `依赖：阶段1、阶段2`，或 `依赖：无`。不写时视为依赖它前面的那个阶段 |
 | 验证方式 | 否 | 写 `验证方式：独立` 时，开发时会额外派子 agent 独立验证；不写只做基本检查 |
 | 验证 | 开发时加 | 阶段完成时由 phased-dev-loop 写入的验证记录 |
 
-依赖关系决定哪些阶段能同时开发：依赖都已完成、且涉及模块不重叠的阶段，phased-dev-loop 会派多个子 agent 并行开发。
+依赖关系决定哪些阶段能同时开发：依赖都已完成、且涉及模块不重叠的阶段，phased-dev-loop 会派多个子 agent 并行开发。列到文件的阶段按文件比较，同一个模块下的不同文件不算重叠；可以并行的阶段都要写明“依赖”（真正依赖的阶段，或 `无`），省略时会被当成依赖前一个阶段，只能按顺序做。
 
 Markdown 只把 `[ ]` 和 `[x]` 渲染成复选框，`[~]` 和 `[!]` 会显示成普通文字，这不影响 hook 读取。
 
@@ -62,18 +62,18 @@ Markdown 只把 `[ ]` 和 `[x]` 渲染成复选框，`[~]` 和 `[!]` 会显示�
 ## 开发计划
 
 - [x] 阶段1：退款数据模型
-  - 涉及模块：order-service
+  - 涉及模块：order-service（Refund.java、RefundRepository.java、V12__refund.sql）
   - 完成标准：迁移脚本可执行；`RefundRepository` 单测通过
   - 验证：`mvn -pl order-service test` 通过（42 个用例）；改动 `Refund.java`、`V12__refund.sql`
 
 - [~] 阶段2：退款接口
-  - 涉及模块：order-service、payment-gateway
+  - 涉及模块：order-service（RefundController.java、RefundService.java）、payment-gateway（RefundClient.java）
   - 依赖：阶段1
   - 验证方式：独立
   - 完成标准：`POST /refunds` 集成测试通过
 
 - [~] 阶段3：管理后台页面
-  - 涉及模块：admin-web
+  - 涉及模块：admin-web（src/pages/refund/）
   - 依赖：阶段1
   - 完成标准：`pnpm test` 和 `pnpm build` 通过
 ```
