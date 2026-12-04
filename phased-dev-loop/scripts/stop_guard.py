@@ -214,7 +214,7 @@ def build_reason(rel, phases):
         )
     return (
         f"[phased-dev-loop] 所有阶段都已勾选，但开发状态仍是 RUNNING。\n"
-        f"执行收尾：跑一遍全量测试/构建，对照技术方案检查是否有遗漏，"
+        f"执行收尾：跑相关测试和构建（不跑全量），对照技术方案检查是否有遗漏，"
         f"通过后把 {rel} 的开发状态改成 DONE，再向用户汇报。"
     )
 
