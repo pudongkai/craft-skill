@@ -6,6 +6,7 @@
   peer.py ssh <机器> <命令>                        在对方机器上执行命令
   peer.py copy <机器> <本地文件> <对方目录>          复制文件过去，并核对两边内容一致
   peer.py find-project <机器> <git 远程地址>        在对方机器上找同一个仓库的目录
+  peer.py runtime <机器>                          查看接手端使用 codex 还是 claude
   peer.py launch <机器> <对方目录> <会话名> <提示词> [--tmux]
                                                  在对方弹出终端窗口启动 Claude，输出窗口编号（/dev/ttys…）；
                                                  --tmux 改为在对方的 tmux 里启动，编号就是会话名
@@ -128,6 +129,19 @@ def cmd_resolve(args):
     print(f"{h['user']}@{ip}  （{h['name']}，主机名 {h['host']}）")
 
 
+def remote_runtime(keyword):
+    probe = 'if [ -f "$HOME/.agents/skills/handoff/SKILL.md" ]; then echo codex; else echo claude; fi'
+    result = run_remote(keyword, probe, capture=True)
+    runtime = result.stdout.strip()
+    if result.returncode or runtime not in {"codex", "claude"}:
+        raise PeerError(f"无法确认接手机器的运行方式：{result.stderr.strip() or keyword}")
+    return runtime
+
+
+def cmd_runtime(args):
+    print(remote_runtime(args[0]))
+
+
 def cmd_ssh(args):
     sys.exit(run_remote(args[0], " ".join(args[1:])).returncode)
 
@@ -178,11 +192,27 @@ def applescript_str(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def window_script(directory, session, prompt):
-    """在对方的“终端”里开一个新窗口运行 Claude。图形界面里启动的进程能读到钥匙串里的登录信息。
+def codex_window_script(directory, prompt):
+    command = f"cd {remote_dir(directory)} && exec codex -- {shlex.quote(prompt)}"
+    return (
+        'stage=$(mktemp -d) || exit 1; '
+        """trap 'rm -f "$stage/handoff.command" "$stage/tty"; rmdir "$stage"' EXIT; """
+        'printf "%s\\n" "#!/bin/sh" '
+        f'{shlex.quote(REMOTE_PATH)} '
+        """ "tty > '$stage/tty'" """
+        f'{shlex.quote(command)} > "$stage/handoff.command" && '
+        'chmod 700 "$stage/handoff.command" && open -a Terminal "$stage/handoff.command" || exit 1; '
+        'for attempt in 1 2 3 4 5 6 7 8 9 10; do '
+        'if [ -s "$stage/tty" ]; then printf "WINDOW_TTY="; cat "$stage/tty"; exit 0; fi; '
+        'sleep 1; done; '
+        'echo "Air 上的终端未启动 Codex，请检查图形界面是否已登录。" >&2; exit 1'
+    )
 
-    Claude Code 会改写窗口标题，所以用窗口的 tty 作为之后查看屏幕的编号。
-    """
+
+def window_script(directory, session, prompt, runtime):
+    """在对方的终端开新窗口，通过 tty 识别窗口。"""
+    if runtime == "codex":
+        return codex_window_script(directory, prompt)
     shell = f"cd {remote_dir(directory)} && claude {shlex.quote(prompt)}"
     lines = [
         'tell application "Terminal"',
@@ -197,13 +227,14 @@ def window_script(directory, session, prompt):
             "echo \"WINDOW_TTY=$tty\"; sleep 15; " + screen_script("$tty", literal=False))
 
 
-def tmux_script(directory, session, prompt):
-    claude = "claude " + shlex.quote(prompt)
+def tmux_script(directory, session, prompt, runtime):
+    command = "codex --" if runtime == "codex" else "claude"
+    launch = f"{REMOTE_PATH}; exec {command} {shlex.quote(prompt)}"
+    oauth = "[ -f ~/.claude-oauth-env ] && . ~/.claude-oauth-env; " if runtime == "claude" else ""
     return (
         "tmux ls >/dev/null 2>&1 || { echo NO_TMUX_SERVER; exit 3; }; "
         f"tmux has-session -t {shlex.quote(session)} 2>/dev/null && {{ echo SESSION_EXISTS; exit 4; }}; "
-        "[ -f ~/.claude-oauth-env ] && . ~/.claude-oauth-env; "
-        f"tmux new-session -d -s {shlex.quote(session)} -c {remote_dir(directory)} {shlex.quote(claude)} && "
+        f"{oauth}tmux new-session -d -s {shlex.quote(session)} -c {remote_dir(directory)} {shlex.quote(launch)} && "
         f"sleep 15 && tmux capture-pane -p -t {shlex.quote(session)} | tail -25")
 
 
@@ -270,7 +301,7 @@ def cmd_send(args):
     print(out.replace("SENT", "已发送，对方屏幕：", 1))
 
 
-def report_launch(out, session):
+def report_launch(out, session, runtime):
     if "NO_TMUX_SERVER" in out:
         raise PeerError("对方没有正在运行的 tmux。请在对方机器本地的终端里执行一次 `tmux new -d -s main`，"
                         "或者不加 --tmux，改为弹出终端窗口。")
@@ -281,17 +312,18 @@ def report_launch(out, session):
                         "允许 sshd-keygen-wrapper 控制“终端”，然后再接力。")
     print(out.replace("WINDOW_TTY=", "窗口编号："))
     if "Not logged in" in out or "/login" in out:
-        print("\n[提示] 对方的 Claude 没有登录，见 SKILL.md 的“首次设置”。")
+        print(f"\n[提示] 对方的 {runtime} 没有登录，见 SKILL.md 的“首次设置”。")
     elif "trust" in out.lower():
-        print("\n[提示] 对方的 Claude 在询问是否信任这个目录，需要在对方机器上确认。")
+        print(f"\n[提示] 对方的 {runtime} 在询问是否信任这个目录，需要在对方机器上确认。")
 
 
 def cmd_launch(args):
     use_tmux = "--tmux" in args
     keyword, directory, session, prompt = [a for a in args if a != "--tmux"]
     build = tmux_script if use_tmux else window_script
-    r = run_remote(keyword, build(directory, session, prompt), capture=True)
-    report_launch(r.stdout + r.stderr, session)
+    runtime = remote_runtime(keyword)
+    r = run_remote(keyword, build(directory, session, prompt, runtime), capture=True)
+    report_launch(r.stdout + r.stderr, session, runtime)
     sys.exit(r.returncode)
 
 
@@ -302,6 +334,7 @@ def cmd_screen(args):
 
 
 COMMANDS = {
+    "runtime": (cmd_runtime, 1),
     "list": (cmd_list, 0), "resolve": (cmd_resolve, 1), "ssh": (cmd_ssh, -2),
     "copy": (cmd_copy, 3), "find-project": (cmd_find_project, 2), "launch": (cmd_launch, 4),
     "screen": (cmd_screen, 2), "send": (cmd_send, 3),
