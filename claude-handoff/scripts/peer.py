@@ -229,7 +229,11 @@ def screen_script(ident, literal=True):
 
 
 def send_script(ident, message):
-    """把一行消息输入到对方终端窗口（按 tty 找）或 tmux 会话里运行的 Claude 并回车提交。"""
+    """把一行消息输入到对方终端窗口（按 tty 找）或 tmux 会话里运行的 Claude 并回车提交。
+
+    长消息一次写入时 Claude 会把它当成粘贴，连同末尾的回车一起留在输入框里不提交，
+    所以先写入正文、停一下，再单独发一次回车。
+    """
     text = " ".join(message.split())  # 换行会被当成提交，合成一行
     lines = [
         'on run argv',
@@ -238,6 +242,8 @@ def send_script(ident, message):
         'repeat with t in tabs of w',
         'if tty of t is item 1 of argv then',
         'do script (item 2 of argv) in t',
+        'delay 1',
+        'do script "" in t',
         'return "SENT"',
         'end if',
         'end repeat',
@@ -249,7 +255,7 @@ def send_script(ident, message):
     args = " ".join(f"-e {shlex.quote(line)}" for line in lines)
     ident_q, text_q = shlex.quote(ident), shlex.quote(text)
     return (f"case {ident_q} in /dev/*) osascript {args} {ident_q} {text_q} 2>&1;; "
-            f"*) tmux send-keys -t {ident_q} -l {text_q} && tmux send-keys -t {ident_q} Enter && echo SENT "
+            f"*) tmux send-keys -t {ident_q} -l {text_q} && sleep 1 && tmux send-keys -t {ident_q} Enter && echo SENT "
             "|| echo NO_WINDOW;; esac; sleep 8; " + screen_script(ident))
 
 
