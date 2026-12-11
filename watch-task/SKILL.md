@@ -9,7 +9,7 @@ description: 主管让你「盯着」「盯梢」「盯一下」他电脑上某�
 | 命令 | 作用 |
 |---|---|
 | `sessions` | 列出本机正在跑的 Claude Code 会话：名称、busy/idle、pid、会话 id、目录 |
-| `add <名称\|会话id\|pid>` | 开始盯（名称就是主管给会话起的名字，如「clauve订阅」）。只写本技能的 `state/`，不改被盯项目的文件；hook 还没注册时会提示 |
+| `add <名称\|会话id\|pid>` | 开始盯（名称就是主管给会话起的名字，如「前端重构」）。只写本技能的 `state/`，不改被盯项目的文件；hook 还没注册时会提示 |
 | `remove <名称\|会话id\|all>` | 解除 |
 | `list` | 现在在盯哪些、各自状态；hook 没注册时第一行提示 |
 | `install` / `uninstall` | 把 hook 注册进（或删出）用户级 `~/.claude/settings.json`。**由主管在终端运行**，见“首次使用” |

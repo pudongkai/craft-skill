@@ -84,7 +84,7 @@ def notice_text(name, why, last):
     last = " ".join((last or "").split())
     if last:
         text += "\n它最后说：" + (last if len(last) <= LAST_CHARS else "…" + last[-LAST_CHARS:])
-    return text + "\n要我处理就回 Simon 一句，比如「让它…」或「看看怎么回事」。"
+    return text + "\n要我处理就回我一句，比如「让它…」或「看看怎么回事」。"
 
 
 def wake(name, why, last=""):
