@@ -14,7 +14,7 @@
   peer.py send <机器> <窗口编号> <消息>              把消息输入对方窗口（或 tmux 会话）里正在运行的 Claude，
                                                  用于交给对方已经开着的 PM 会话
 
-<机器> 可以是电脑名或主机名的一部分（不区分大小写），如 m16。
+<机器> 可以是电脑名或主机名的一部分（不区分大小写），如 mac2。
 """
 import glob
 import json
@@ -205,7 +205,7 @@ def codex_window_script(directory, prompt):
         'for attempt in 1 2 3 4 5 6 7 8 9 10; do '
         'if [ -s "$stage/tty" ]; then printf "WINDOW_TTY="; cat "$stage/tty"; exit 0; fi; '
         'sleep 1; done; '
-        'echo "Air 上的终端未启动 Codex，请检查图形界面是否已登录。" >&2; exit 1'
+        'echo "对方机器上的终端未启动 Codex，请检查图形界面是否已登录。" >&2; exit 1'
     )
 
 
