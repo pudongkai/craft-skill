@@ -4,6 +4,8 @@
 - subagent（默认）：dispatch 只把单改成进行中并打印子 agent 类型和提示词，由 PM 用 Agent 工具在后台派出。
   角色子 agent 的 Stop hook 写在 agents/ 下的 agent 定义里。
 - session：用 `claude --bg` 在项目 worktree 里启动独立会话，Stop / Notification hook 通过 `--settings` 只注册给这个会话。
+runner 是 subagent 时，规模 L 的开发单默认也用 session：它要跑很多阶段、还要派自己的子 agent 并行开发，
+作为顶层会话才能后台派出子 agent 后结束本轮等通知。仓库没被信任时退回子 agent。dispatch 的 --runner 可以逐张指定。
 一张任务单一次派出就是一个新的子 agent 或会话。
 """
 import json
@@ -252,9 +254,26 @@ def stop_previous_session(item):
     return True
 
 
-def dispatch(project, number, retry=False):
-    """按 runner 派单。session 方式返回 (会话短 id, 是否接着做)；subagent 方式返回 (子 agent 类型, 提示词)。"""
-    if bs.load_config().get("runner", "subagent") == "subagent":
+def is_large_dev_item(project_doc, item):
+    return (project_doc.get("规模") or bs.DEFAULT_SCALE) == "L" and item.get("类型") == "开发"
+
+
+def item_runner(project_doc, item, override=None):
+    """返回 (这张单的派单方式, 给 PM 的说明)：命令行指定的优先；规模 L 的开发单默认 session；其余按 config。"""
+    if override:
+        return override, ""
+    runner = bs.load_config().get("runner", "subagent")
+    if runner != "subagent" or not is_large_dev_item(project_doc, item):
+        return runner, ""
+    if repo_trusted(project_doc.get("仓库")):
+        return "session", "规模 L 的开发单默认用独立后台会话"
+    return "subagent", "规模 L 的开发单默认用独立后台会话，但仓库还没被信任，这次改用子 agent"
+
+
+def dispatch(project, number, retry=False, runner=None):
+    """按派单方式派单。session 方式返回 (会话短 id, 是否接着做)；subagent 方式返回 (子 agent 类型, 提示词)。"""
+    runner, _ = item_runner(bs.load_project(project), bs.load_item(project, number), runner)
+    if runner == "subagent":
         return prepare_subagent(project, number, retry)
     return launch_session(project, number, retry)
 
@@ -411,13 +430,17 @@ def take_new_events(since=None):
 # ---------- 命令行 ----------
 
 def cmd_dispatch(a):
-    if bs.load_config().get("runner", "subagent") == "subagent":
+    runner, note = item_runner(bs.load_project(a.project), bs.load_item(a.project, a.number), a.runner)
+    if note:
+        print(f"说明: {note}")
+    if runner == "subagent":
         agent_type, prompt = prepare_subagent(a.project, a.number, a.retry)
         print(f"子agent类型: {agent_type}\n描述: {a.project} {bs.format_no(a.number)} {agent_type}\n提示词:\n{prompt}")
         return
     sid, continued = launch_session(a.project, a.number, a.retry)
     how = "新会话，接着之前的进度" if continued else "新会话"
     print(f"已派出 {a.project} {bs.format_no(a.number)}（{how}）：会话 {sid}；需要时 claude attach {sid}")
+    print("这是独立后台会话，它的事件靠后台运行的 board wait 叫醒 PM")
 
 
 def cmd_reap(a):
@@ -439,6 +462,7 @@ def register(sub, commands):
     x.add_argument("project")
     x.add_argument("number")
     x.add_argument("--retry", action="store_true", help="单还在进行中但会话已退出时重派")
+    x.add_argument("--runner", choices=["subagent", "session"], help="这张单的派单方式，不写时按 config 和规模定")
     sub.add_parser("reap", help="回收会话：报告退出的、停掉已收尾的")
     x = sub.add_parser("wait", help="等到有新事件再退出（PM 放在后台运行）")
     x.add_argument("--since", type=int, default=None, help="默认从上次 wait 读到的位置之后开始")

@@ -171,6 +171,32 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("这张单以前已经有会话", prompt)
         self.assertEqual(bs.load_item("demo", "1").get("重试"), "1")
 
+    def test_large_dev_item_defaults_to_session(self):
+        self.set_runner("subagent")
+        bs.set_project_field("demo", "规模", "L")
+        bs.create_item("demo", "开发", "开发", "按方案开发", "")
+        bs.create_item("demo", "开发", "开发", "试用后继续开发", "")
+        old = bd.repo_trusted
+        try:
+            bd.repo_trusted = lambda repo: True
+            self.assertEqual(bd.dispatch("demo", "2"), ("abc123", False))
+            self.assertEqual(bs.load_item("demo", "2").get("会话"), "abc123")
+            agent_type, _ = bd.dispatch("demo", "1")  # 其他类型仍按 config
+            self.assertEqual(agent_type, "team-product")
+            bd.repo_trusted = lambda repo: False
+            runner, note = bd.item_runner(bs.load_project("demo"), bs.load_item("demo", "3"))
+            self.assertEqual(runner, "subagent")
+            self.assertIn("没被信任", note)
+            self.assertEqual(bd.dispatch("demo", "3", runner="session")[0], "abc123")
+        finally:
+            bd.repo_trusted = old
+
+    def test_medium_dev_item_follows_config(self):
+        self.set_runner("subagent")
+        bs.create_item("demo", "开发", "开发", "按方案开发", "")
+        runner, note = bd.item_runner(bs.load_project("demo"), bs.load_item("demo", "2"))
+        self.assertEqual((runner, note), ("subagent", ""))
+
     def test_take_new_events_advances_cursor(self):
         bs.append_event("demo", "0001", "完成", "x")
         self.assertEqual(len(bd.take_new_events()), 1)
