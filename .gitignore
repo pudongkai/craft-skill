@@ -3,3 +3,4 @@ __pycache__/
 .DS_Store
 .claude/dev-loop/
 .claude/
+watch-task/state
