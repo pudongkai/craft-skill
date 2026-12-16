@@ -246,8 +246,27 @@ class DispatchTest(unittest.TestCase):
         self.assertTrue(bd.session_alive({"state": "working"}))
         self.assertEqual([e["事件"] for e in bs.read_events()], ["会话退出"])
         self.assertEqual(self.calls("stop")[-1]["argv"], ["stop", "def456"])
+        self.assertEqual(self.calls("rm")[-1]["argv"], ["rm", "def456"])
         bd.reap()
         self.assertEqual(len(bs.read_events()), 1)
+
+    def test_reap_removes_finished_sessions_from_list(self):
+        bd.dispatch("demo", "1")
+        bs.update_item("demo", "1", {"状态": "完成"})
+        self.set_agents([{"id": "abc123", "state": "done"}])
+        self.assertEqual(len(bd.reap()), 1)
+        self.assertEqual(self.calls("stop"), [])  # 已退出的会话不用再停
+        self.assertEqual(self.calls("rm")[-1]["argv"], ["rm", "abc123"])
+        self.set_agents([])
+        self.assertEqual(bd.reap(), [])  # 记录已移除，不再处理
+
+    def test_retry_removes_previous_session(self):
+        bd.dispatch("demo", "1")
+        bs.update_item("demo", "1", {"派出时间": "2020-01-01 00:00:00"})
+        self.set_agents([{"id": "abc123", "state": "done"}])
+        self.set_next_id("def456")
+        bd.dispatch("demo", "1", retry=True)
+        self.assertEqual(self.calls("rm")[-1]["argv"], ["rm", "abc123"])
 
     def test_wait_returns_new_events_and_advances_cursor(self):
         bs.append_event("demo", "0001", "完成", "x")

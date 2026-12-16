@@ -154,6 +154,19 @@ def stop_session(short_id):
     run(["claude", "stop", short_id], timeout=30)
 
 
+def remove_session(short_id):
+    """把已结束的会话从 claude agents 列表里移除，会话记录仍可用 claude --resume 找回。
+    claude rm 只删 Claude Code 自己建的 worktree，看板建的项目 worktree 不受影响。"""
+    run(["claude", "rm", short_id], timeout=30)
+
+
+def retire_session(short_id, row):
+    """停掉还开着的会话，再移除它的列表记录。rm 失败（会话还没退干净）时下次 reap 会再移除。"""
+    if session_alive(row):
+        stop_session(short_id)
+    remove_session(short_id)
+
+
 def user_theme():
     """主会话的主题。auto 时按 macOS 深浅色模式换算成具体主题：后台会话没有终端，自己检测不到。"""
     try:
@@ -249,8 +262,9 @@ def stop_previous_session(item):
         return False
     if sid == SUBAGENT:
         return True
-    if session_alive(list_sessions().get(sid)):
-        stop_session(sid)
+    row = list_sessions().get(sid)
+    if row:
+        retire_session(sid, row)
     return True
 
 
@@ -339,7 +353,7 @@ def save_reported(reported):
 
 
 def reap():
-    """回收会话：进行中但会话已不在的单记“会话退出”；已收尾的单停掉还开着的会话。返回处理记录。
+    """回收会话：进行中但会话已不在的单记“会话退出”；已收尾的单停掉会话并从列表移除。返回处理记录。
 
     每次派出（会话 + 派出时间）只报一次退出；记录只保留仍在进行中的单，重派后会重新计。
     """
@@ -372,9 +386,9 @@ def reap_item(name, item, row, reported, keep):
     sid, status, no = item.get("会话"), item.get("状态"), bs.item_number(item)
     if not sid or sid == SUBAGENT:
         return None  # 子 agent 由 PM 会话自己跟踪，完成时 PM 会收到通知
-    if status in FINISHED_STATUSES and session_alive(row):
-        stop_session(sid)
-        return f"{name} {no} 已{status}，停掉会话 {sid}"
+    if status in FINISHED_STATUSES and row:
+        retire_session(sid, row)
+        return f"{name} {no} 已{status}，停掉并移除会话 {sid}"
     if status != "进行中":
         return None
     key = dispatch_key(name, item)
@@ -463,7 +477,7 @@ def register(sub, commands):
     x.add_argument("number")
     x.add_argument("--retry", action="store_true", help="单还在进行中但会话已退出时重派")
     x.add_argument("--runner", choices=["subagent", "session"], help="这张单的派单方式，不写时按 config 和规模定")
-    sub.add_parser("reap", help="回收会话：报告退出的、停掉已收尾的")
+    sub.add_parser("reap", help="回收会话：报告退出的、停掉并移除已收尾的")
     x = sub.add_parser("wait", help="等到有新事件再退出（PM 放在后台运行）")
     x.add_argument("--since", type=int, default=None, help="默认从上次 wait 读到的位置之后开始")
     x.add_argument("--timeout", type=int, default=3600)
